@@ -36,8 +36,8 @@
 
 | 平台 | 一键安装汉化 | 一键还原官方英文 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **Windows** | `双击安装中文汉化.bat` | `双击卸载还原官方英文.bat` | Windows 批处理脚本，直接双击运行 |
-| **macOS** | `双击安装中文汉化.command` | `双击卸载还原官方英文.command` | macOS 终端脚本，右键 → 打开执行 |
+| **Windows** | `Windows-安装简体中文.bat` | `Windows-还原官方英文.bat` | Windows 批处理脚本，直接双击运行 |
+| **macOS** | `macOS-安装简体中文.command` | `macOS-还原官方英文.command` | macOS 终端脚本，右键 → 打开执行 |
 | **Linux / macOS 终端** | `./install.sh` | `./uninstall.sh` | 终端 Shell 脚本（Windows 无需使用） |
 
 > 💡 **为什么 Windows 目录下也有 `.command` 和 `.sh` 文件？**  
@@ -65,18 +65,18 @@ cd antigravity-desktop-cn-plus
 
 ### 2. 安装汉化（以 Windows 为例）
 
-1. 直接双击运行 **`双击安装中文汉化.bat`**（仅当权限不足时右键选择“以管理员身份运行”）。
+1. 直接双击运行 **`Windows-安装简体中文.bat`**（仅当权限不足时右键选择“以管理员身份运行”）。
 2. 按提示选择左上角品牌显示方式（按 `Enter` 默认保留英文 `Antigravity`，或输入 `2` 隐藏）。
 3. 脚本会自动关闭运行中的 Antigravity、备份 `app.asar` 为 `app.asar.bak`、注入汉化与监控模块，并在完成后自动重启客户端。
 
 #### macOS / Linux 用户
-- **macOS**：在访达中右键点击 `双击安装中文汉化.command` → 选择 **“打开”**；或在终端进入目录运行 `./install.sh`。
+- **macOS**：在访达中右键点击 `macOS-安装简体中文.command` → 选择 **“打开”**；或在终端进入目录运行 `./install.sh`。
 - **Linux**：在终端进入目录运行 `./install.sh`（若安装在系统目录且提示权限不足，可使用 `sudo ./install.sh`）。
 
 ### 3. 一键还原官方英文
 
-- **Windows**：双击运行 **`双击卸载还原官方英文.bat`**。
-- **macOS**：右键打开 **`双击卸载还原官方英文.command`** 或运行 `./uninstall.sh`。
+- **Windows**：双击运行 **`Windows-还原官方英文.bat`**。
+- **macOS**：右键打开 **`macOS-还原官方英文.command`** 或运行 `./uninstall.sh`。
 - **Linux**：运行 `./uninstall.sh`（系统目录加 `sudo`）。
 
 ---
@@ -84,7 +84,7 @@ cd antigravity-desktop-cn-plus
 ## ⚠️ 常见问题
 
 - **官方客户端更新后又变回英文了怎么办？**  
-  Google Antigravity 自动更新时会用新版 `app.asar` 覆盖已打补丁的文件，这是正常现象。更新完成后重新双击运行一次 **`双击安装中文汉化.bat`**（或对应系统脚本）即可恢复中文与配额/速率监控。
+  Google Antigravity 自动更新时会用新版 `app.asar` 覆盖已打补丁的文件，这是正常现象。更新完成后重新双击运行一次 **`Windows-安装简体中文.bat`**（或对应系统脚本）即可恢复中文与配额/速率监控。
 - **会修改我的对话记录或本地代码吗？**  
   不会。补丁仅作用于客户端桌面壳与 UI 渲染层，不会改动任何工作区文件、代码或聊天历史。
 - **提示“未检测到 Node.js 环境”**  

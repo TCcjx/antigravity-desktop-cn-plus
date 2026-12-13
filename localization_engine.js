@@ -3,6 +3,12 @@ const path = require('path');
 const child_process = require('child_process');
 const vm = require('vm');
 
+// 从 Electron 系终端（DSH / VS Code 等）继承的 ELECTRON_RUN_AS_NODE 会让安装后
+// 自动重启的 Antigravity 以纯 Node 模式启动并立即退出，这里在派生子进程前统一清理。
+if (process.env.ELECTRON_RUN_AS_NODE) {
+    delete process.env.ELECTRON_RUN_AS_NODE;
+}
+
 if (process.platform === 'win32') {
     const defaultNodePaths = [
         'C:\\Program Files\\nodejs',
@@ -20,29 +26,42 @@ if (process.platform === 'win32') {
 }
 
 const DICTS_FOLDER = 'dicts';
-const BRAND_TITLE_ALIASES = {
-    english: 'english',
-    en: 'english',
-    default: 'english',
-    hidden: 'hidden',
-    hide: 'hidden',
-    none: 'hidden'
-};
 
-function getOptionValue(name, defaultValue) {
+function parseContextMonitorOption() {
     const args = process.argv.slice(2);
+    const enableValues = new Set(['on', 'true', '1', 'yes', 'enable', 'enabled']);
+    const disableValues = new Set(['off', 'false', '0', 'no', 'disable', 'disabled']);
+    let enabled = false;
     for (let i = 0; i < args.length; i++) {
-        if (args[i] === name) {
-            return args[i + 1] || defaultValue;
-        }
-        if (args[i].startsWith(name + '=')) {
-            return args[i].slice(name.length + 1);
+        const arg = args[i];
+        if (arg === '--context-monitor' || arg === '--with-context-monitor') {
+            const next = args[i + 1];
+            if (next && !next.startsWith('-')) {
+                const lower = next.toLowerCase();
+                if (enableValues.has(lower)) {
+                    enabled = true;
+                    i++;
+                    continue;
+                }
+                if (disableValues.has(lower)) {
+                    enabled = false;
+                    i++;
+                    continue;
+                }
+            }
+            enabled = true;
+        } else if (arg === '--no-context-monitor') {
+            enabled = false;
+        } else if (arg.startsWith('--context-monitor=')) {
+            const val = arg.slice('--context-monitor='.length).toLowerCase();
+            if (enableValues.has(val)) enabled = true;
+            else if (disableValues.has(val)) enabled = false;
         }
     }
-    return defaultValue;
+    return enabled;
 }
 
-const BRAND_TITLE_MODE = BRAND_TITLE_ALIASES[String(getOptionValue('--brand-title', 'english')).toLowerCase()] || 'english';
+const ENABLE_CONTEXT_MONITOR = parseContextMonitorOption();
 
 const SIGNATURE_START = "'__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';";
 const SIGNATURE_END = "'__ANTIGRAVITY_CHINESE_LOCALIZATION_END__';";
@@ -92,11 +111,7 @@ function loadDictionary() {
             }
         }
     }
-    if (BRAND_TITLE_MODE === 'hidden') {
-        totalMap[normalizeText('Antigravity')] = '';
-    } else {
-        delete totalMap[normalizeText('Antigravity')];
-    }
+    delete totalMap[normalizeText('Antigravity')];
     return totalMap;
 }
 
@@ -767,6 +782,14 @@ function generateJs() {
             }
         }
 
+        match = normalized.match(/^You have hit your 5-hour limit, (?:so )?the weekly limit does not currently apply\\. Your 5-hour limit will refresh in (.+?)\\.?$/i);
+        if (match) {
+            const duration = getQuotaDurationTranslation(match[1]);
+            if (duration) {
+                return "您已达到 5 小时配额限制，因此当前不适用每周配额限制. 您的 5 小时配额将在 " + duration + "后刷新.";
+            }
+        }
+
         match = normalized.match(/^您已达到每周配额限制，将在 (.+?)后刷新。如果使用的是受支持的付费计划，您可以在此期间使用 AI 额度，或升级到更高等级的套餐。?$/);
         if (match) {
             const duration = getQuotaDurationTranslation(match[1]);
@@ -780,6 +803,14 @@ function generateJs() {
             const duration = getQuotaDurationTranslation(match[1]);
             if (duration) {
                 return "您已达到每周配额限制，因此当前不适用 5 小时配额限制。您的每周配额将在 " + duration + "后完全刷新";
+            }
+        }
+
+        match = normalized.match(/^您已达到 5 小时配额限制，因此当前不适用每周配额限制[.。]\\s*您的 5 小时配额将在 (.+?)后刷新[.。]?$/);
+        if (match) {
+            const duration = getQuotaDurationTranslation(match[1]);
+            if (duration) {
+                return "您已达到 5 小时配额限制，因此当前不适用每周配额限制. 您的 5 小时配额将在 " + duration + "后刷新.";
             }
         }
         return null;
@@ -982,7 +1013,7 @@ function generateJs() {
         return true;
     }
 
-    function isContentBodyContainer(node) {
+    function isContentBodyContainer(node, ignoreUiBlockTag = false) {
         if (!node) return false;
         let curr = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
         for (let depth = 0; curr && depth < 6; depth++) {
@@ -999,7 +1030,7 @@ function generateJs() {
                 return true;
             }
             const tag = curr.tagName ? curr.tagName.toUpperCase() : '';
-            if (tag === 'P' || tag === 'LI' || tag === 'BLOCKQUOTE' || tag === 'PRE' || tag === 'CODE' || tag === 'ARTICLE') {
+            if ((!ignoreUiBlockTag && (tag === 'P' || tag === 'LI')) || tag === 'BLOCKQUOTE' || tag === 'PRE' || tag === 'CODE' || tag === 'ARTICLE') {
                 return true;
             }
             curr = curr.parentElement;
@@ -2133,6 +2164,11 @@ function generateJs() {
             source: 'automation',
             display: "定时自动化",
             descriptions: [
+                'Interactive guide to design, create, verify, and troubleshoot scheduled background automations. Use this skill when the user wants to create an automated or recurring scheduled task (e.g. "summarize my emails every morning", "every Monday send me a to-do list") or diagnose why an existing scheduled automation missed or failed to deliver. Also triggered by the /automation slash command.',
+                'Interactive guide to design, create, verify, and troubleshoot scheduled background automations.',
+                'Interactive guide to design, create, verify, and troubleshoot scheduled background automations',
+                '用于设计、创建、验证和排查定时后台自动化的交互式指南. 当用户希望创建自动化或周期性计划任务(例如"每天早上汇总我的邮件"、"每周一向我发送待办清单")，或诊断现有定时自动化任务为何漏执行或发送失败时使用此技能. 亦可通过 /automation 斜杠命令触发.',
+                "用于设计、创建、验证和排查定时后台自动化的交互式指南",
                 'Interactive guide to design and create a scheduled background automation. Use this skill when the user wants to create an automated or recurring scheduled task (e.g. "summarize my emails every morning", "every Monday send me a to-do list"). Also triggered by the /automation slash command.',
                 'Interactive guide to design and create a scheduled background automation.',
                 'Interactive guide to design and create a scheduled background automation',
@@ -2237,9 +2273,11 @@ function generateJs() {
             display: "Google 云端硬盘",
             descriptions: [
                 "Browse, search, and manage Google Drive files and folders. Use when the user shares a drive.google.com URL, asks what is in a folder, wants a file found, downloaded, uploaded, updated in place, moved, copied, or renamed, wants a Google file exported to PDF, Markdown, or CSV, wants comments read or added, wants sharing and permissions checked or changed, or wants Drive activity watched. Don't use for editing the contents of a Doc, Sheet, or Slides deck.",
+                "Browse, search, and manage Google Drive files and folders. Use when the user shares a drive.google.com URL, asks what is in a folder, wants a file found, downloaded, uploaded, updated in place, moved, copied, or renamed, wants a Google file exported to PDF, Markdown, or CSV, wants comments read or added, or wants sharing and permissions checked or changed. Don't use for editing the contents of a Doc, Sheet, or Slides deck.",
                 "Search, upload, download, and share files.",
                 "Find and organize your Google Drive. Search across your files, tidy up folders, share them with the right people, and download or export them as PDF, CSV, or Markdown.",
                 "浏览、搜索并管理 Google 云端硬盘文件和文件夹. 当用户分享 drive.google.com 链接、询问文件夹中的内容、需要查找、下载、上传、就地更新、移动、复制或重命名文件、将 Google 文件导出为 PDF、Markdown 或 CSV、读取或添加评论、检查或更改共享权限，或监控云端硬盘动态时使用. 请勿用于编辑文档、表格或幻灯片的内容.",
+                "浏览、搜索并管理 Google 云端硬盘文件和文件夹. 当用户分享 drive.google.com 链接、询问文件夹中的内容、需要查找、下载、上传、就地更新、移动、复制或重命名文件、将 Google 文件导出为 PDF、Markdown 或 CSV、读取或添加评论，或检查或更改共享权限时使用. 请勿用于编辑文档、表格或幻灯片的内容.",
                 "浏览、搜索并管理 Google 云端硬盘文件和文件夹。当用户分享 drive.google.com 链接、询问文件夹中的内容、需要查找、下载、上传、就地更新、移动、复制或重命名文件、将 Google 文件导出为 PDF、Markdown 或 CSV、读取或添加评论、检查或更改共享权限，或监控云端硬盘动态时使用。请勿用于编辑文档、表格或幻灯片的内容",
                 "搜索、上传、下载和共享文件.",
                 "查找并整理您的 Google Drive。跨文件进行搜索、整理文件夹、与合适的人共享，并将其下载或导出为 PDF、CSV 或 Markdown",
@@ -2333,6 +2371,16 @@ function generateJs() {
                 "Manage local Antigravity conversations programmatically over HTTP+JSON",
                 "通过 HTTP+JSON 以编程方式管理本地 Antigravity 会话: 创建新会话(可选附带初始提示词)、列出会话、读取会话元数据与运行状态、重命名、归档、置顶、星标、打标签或分组会话，以及删除会话. 当用户要求列出、重命名、置顶、星标、归档、删除或启动会话(包括当前会话)，或当脚本、插件或自动化需要在子智能体工具调用之外管理会话时使用.",
                 "通过 HTTP+JSON 以编程方式管理本地 Antigravity 会话"
+            ]
+        },
+        {
+            source: 'document_deliverables',
+            display: "文档交付物",
+            descriptions: [
+                "Produces and verifies spreadsheets (.xlsx), documents (.docx), slide decks (.pptx), and PDFs (.pdf). Use when creating, editing, or filling .xlsx, .docx, .pptx, or .pdf files. Don't use for plain Markdown, source code, JSON/CSV/YAML data files, or interactive HTML widgets.",
+                "Produces and verifies spreadsheets (.xlsx), documents (.docx), slide decks (.pptx), and PDFs (.pdf).",
+                "生成并验证电子表格(.xlsx)、文档(.docx)、演示文稿(.pptx)及 PDF(.pdf). 在创建、编辑或填充 .xlsx、.docx、.pptx 或 .pdf 文件时使用. 请勿用于纯 Markdown、源代码、JSON/CSV/YAML 数据文件或交互式 HTML 小组件.",
+                "生成并验证电子表格(.xlsx)、文档(.docx)、演示文稿(.pptx)及 PDF(.pdf)."
             ]
         }
     ];
@@ -3210,6 +3258,119 @@ function getModelUnavailableRetryTranslation(value) {
         if (lowerNorm.endsWith('left')) {
             match = normalized.match(/^(\\d+(?:\\.\\d+)?%)\\s+left$/i);
             if (match) return match[1] + " 剩余";
+        }
+
+        if (lowerNorm.endsWith(' used')) {
+            match = normalized.match(/^(\\d+(?:\\.\\d+)?)%\\s+used$/i);
+            if (match) return match[1] + "% 已使用";
+        }
+
+        if (lowerNorm.endsWith(' tokens') && lowerNorm.includes(' of ')) {
+            match = normalized.match(/^([0-9.,]+[KMB]?)\\s+of\\s+([0-9.,]+[KMB]?)\\s+tokens$/i);
+            if (match) return match[1] + " / " + match[2] + " tokens";
+        }
+
+        if (normalized === 'Free') {
+            const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+            if (el && el.closest?.('[data-testid="context-usage-panel"]')) {
+                return "空闲";
+            }
+        }
+
+        if (lowerNorm.includes('this computer') && normalized.includes('·')) {
+            match = normalized.match(/^(.+?)\\s*·\\s*This computer(?:\\s*·\\s*(Same conversation|New conversation))?$/i);
+            if (match) {
+                return match[1] + " · 此计算机" + (match[2] ? (" · " + (/^same/i.test(match[2]) ? "同一会话" : "新会话")) : "");
+            }
+        }
+
+        if (lowerNorm.startsWith('required to ')) {
+            match = normalized.match(/^Required\\s+to\\s+(create|save|continue):\\s*(.+)$/i);
+            if (match) {
+                const actionMap = { create: "创建", save: "保存", "continue": "继续" };
+                const itemMap = {
+                    title: "标题",
+                    "unique title": "唯一标题",
+                    name: "名称",
+                    "unique name": "唯一名称",
+                    instructions: "指令",
+                    "available run location": "可用运行位置",
+                    project: "项目",
+                    "account connection": "账号连接",
+                    trigger: "触发器",
+                    schedule: "计划",
+                    command: "命令"
+                };
+                const actionZh = actionMap[match[1].toLowerCase()] || match[1];
+                const mapped = match[2].split(',').map(part => {
+                    const key = part.trim().toLowerCase();
+                    return itemMap[key] || part.trim();
+                });
+                return actionZh + "必填项: " + mapped.join("、");
+            }
+        }
+
+        if (lowerNorm.startsWith('connect your account to browse ')) {
+            match = normalized.match(/^Connect\\s+your\\s+account\\s+to\\s+browse\\s+(.+?)(\\.?)$/i);
+            if (match) return "连接您的账号以浏览 " + match[1] + (match[2] || "");
+        }
+
+        if (lowerNorm.startsWith('replace environment variable:') || lowerNorm.startsWith('replace secret:') || lowerNorm.startsWith('add environment variable:') || lowerNorm.startsWith('add network secret:')) {
+            match = normalized.match(/^Replace environment variable:\\s*(.+)$/i);
+            if (match) return "替换环境变量: " + match[1];
+            match = normalized.match(/^Replace secret:\\s*(.+)$/i);
+            if (match) return "替换密钥: " + match[1];
+            match = normalized.match(/^Add environment variable:\\s*(.+)$/i);
+            if (match) return "添加环境变量: " + match[1];
+            match = normalized.match(/^Add network secret:\\s*(.+)$/i);
+            if (match) return "添加网络密钥: " + match[1];
+        }
+
+        if (lowerNorm.startsWith('environment variable "') && lowerNorm.includes('is reserved by the system')) {
+            match = normalized.match(/^Environment variable "(.+?)" is reserved by the system and cannot be used\\. Choose a different (key|name)\\.$/i);
+            if (match) {
+                return '环境变量 "' + match[1] + '" 为系统保留名称，无法使用. 请更换其他' + (/^key$/i.test(match[2]) ? '键名' : '名称') + '.';
+            }
+        }
+
+        if (lowerNorm.endsWith(' day') || lowerNorm.endsWith(' days')) {
+            match = normalized.match(/^(\\d+)\\s+days?$/i);
+            if (match && (!node || !isContentBodyContainer(node))) {
+                return match[1] + " 天";
+            }
+        }
+
+        if (lowerNorm === 'are you sure you want to delete' || lowerNorm.includes('cannot be recovered')) {
+            const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+            if (el && el.closest?.('[data-testid="delete-credential-modal"]')) {
+                if (lowerNorm === 'are you sure you want to delete') {
+                    return "您确定要删除 ";
+                }
+                match = normalized.match(/^(\\?\\s*)?Deleted\\s+(environment variables|secrets)\\s+cannot\\s+be\\s+recovered\\.$/i);
+                if (match) {
+                    const target = /^environment/i.test(match[2]) ? "环境变量" : "密钥";
+                    return (match[1] ? " 吗? " : "") + "已删除的" + target + "无法恢复.";
+                }
+            }
+        }
+
+        if (lowerNorm.endsWith('· trial') && !lowerNorm.startsWith('your plan:') && !normalized.startsWith('您的计划:')) {
+            match = normalized.match(/^(.+?)\\s*·\\s*Trial$/i);
+            if (match) return match[1] + " · 试用版";
+        }
+
+        if (lowerNorm.startsWith('your plan:') || normalized.startsWith('您的计划:')) {
+            match = normalized.match(/^(?:Your plan|您的计划):\\s*(.+)$/i);
+            if (match) {
+                return "您的计划: " + match[1].replace(/\\s*·\\s*Trial$/i, " · 试用版");
+            }
+        }
+
+        if (lowerNorm === 'to use gemini models at api pricing for chats on this computer.') {
+            const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+            if (el && el.closest?.('[data-testid="api-keys-section"]')) {
+                return "以按 API 价格在此计算机上的聊天中使用 Gemini 模型.";
+            }
         }
 
         if (lowerNorm.includes('always allow') || lowerNorm.includes('save rule') || normalized.includes('始终允许') || normalized.includes('保存规则')) {
@@ -5942,7 +6103,12 @@ function getModelUnavailableRetryTranslation(value) {
             }
         }
         if (!hasAdjacentTextNodes) return false;
-        if (isInBlockedZone(element) || isContentBodyContainer(element)) return false;
+        if (isInBlockedZone(element)) return false;
+        let exactMapOnly = false;
+        if (isContentBodyContainer(element)) {
+            if (isContentBodyContainer(element, true)) return false;
+            exactMapOnly = true;
+        }
 
         const boundedText = getBoundedTextContent(element, 16, 240);
         if (boundedText !== null && getCompactCountLabelTranslation(boundedText)) return false;
@@ -5951,7 +6117,15 @@ function getModelUnavailableRetryTranslation(value) {
         const translateRun = () => {
             if (textRun.length < 2) return false;
             const original = textRun.map(textNode => textNode.nodeValue || '').join('');
-            const translated = getCombinedStatusTranslation(original, element);
+            let translated = null;
+            if (exactMapOnly) {
+                const normalized = norm(original);
+                if (normalized && !/^[a-zA-Z]+$/.test(normalized) && map.has(normalized)) {
+                    translated = map.get(normalized);
+                }
+            } else {
+                translated = getCombinedStatusTranslation(original, element);
+            }
             if (!translated || translated === original) return false;
             if (applyCombinedTextRunPreservingAnchors(textRun, translated)) return true;
             replaceTextNode(textRun[0], translated);
@@ -6017,7 +6191,7 @@ function getModelUnavailableRetryTranslation(value) {
         const currentText = preNorm !== undefined ? preNorm : norm(originalVal);
         if (!currentText || currentText.length > 320) return null;
         const hasPrevSibling = Boolean(node && node.previousSibling);
-        if (currentText.length > 46 && !/^(?:Google |Are you sure |Powered by |\\?)/i.test(currentText)) {
+        if (currentText.length > 46 && !/^(?:Google |Are you sure |Powered by |Allow Google |\\.\\s*You can control |\\?)/i.test(currentText)) {
             return null;
         }
         if (!hasPrevSibling && !FRAGMENTED_FAST_START_RE.test(currentText)) {
@@ -6085,6 +6259,18 @@ function getModelUnavailableRetryTranslation(value) {
                 if (/(?:third party developer tools|第三方开发者工具)/i.test(parentText)) {
                     return "Google 将根据 ";
                 }
+            }
+        }
+        if (low0 === 97 && /^Allow Google to collect and use your Interactions data, subject to the$/i.test(currentText)) {
+            const parentText = node && node.parentElement ? (getBoundedTextContent(node.parentElement, 16, 500) || '') : '';
+            if (/(?:Terms of Service|服务条款)/i.test(parentText)) {
+                return "允许 Google 收集并使用您的交互数据，但须遵守 ";
+            }
+        }
+        if (c0 === 46 && /^\\.\\s*You can control this from your settings at any point[.。]?$/i.test(currentText)) {
+            const parentText = node && node.parentElement ? (getBoundedTextContent(node.parentElement, 16, 500) || '') : '';
+            if (/(?:Privacy Policy|隐私政策)/i.test(parentText)) {
+                return ". 您可以随时在设置中对此进行控制.";
             }
         }
 
@@ -7494,6 +7680,8 @@ function getModelUnavailableRetryTranslation(value) {
         "Close Tabs to the Right": "关闭右侧标签页",
         "Pin Tab": "置顶标签页",
         "Unpin Tab": "取消置顶标签页",
+        "Mute Tab": "静音标签页",
+        "Unmute Tab": "取消静音标签页",
         "Keep Open": "保持打开",
         "Back": "后退",
         "Forward": "前进",
@@ -7513,7 +7701,26 @@ function getModelUnavailableRetryTranslation(value) {
         "Move Conversation Up": "向上移动会话",
         "Move Conversation Down": "向下移动会话",
         "Background Commands": "后台命令",
-        "Background Tasks": "后台任务"
+        "Background Tasks": "后台任务",
+        "Sort By": "排序方式",
+        "Last Updated": "最近更新",
+        "Last Prompt": "上次提示词",
+        "Manual Order": "手动排序",
+        "Custom Order": "自定义顺序",
+        "Pin Entire Project": "置顶整个项目",
+        "Pin Entire Workspace": "置顶整个工作区",
+        "Unpin Project": "取消置顶项目",
+        "Unpin Workspace": "取消置顶工作区",
+        "Pin Project": "置顶项目",
+        "Pin Workspace": "置顶工作区",
+        "Pin This Conversation": "置顶此会话",
+        "Unpin This Conversation": "取消置顶此会话",
+        "Fork Conversation": "Fork 会话",
+        "Fork in Current Folder": "在当前文件夹中 Fork",
+        "Fork in New Git Worktree": "在新的 Git 工作树中 Fork",
+        "Move to Project": "移动到项目",
+        "New Project...": "新建项目...",
+        "Remove from Project": "从项目中移除"
     };
 
     function translateContextMenuLabel(label, id) {
@@ -8622,9 +8829,10 @@ ${translationJs}
 
         trayPatched = trayPatched.replace(targetInsert, replacementInsert);
 
-        const countRegex = /countItem\.label\s*=\s*\([\s\S]*?' running';/g;
-        const replacementCount = "countItem.label = count > 0 ? `${count} 个智能体运行中` : '无运行中的智能体';";
-        trayPatched = trayPatched.replace(countRegex, replacementCount);
+        // v2.40.0 起运行中智能体数量收敛为独立格式化函数，旧版 countItem.label 内联赋值已不存在
+        const countFuncRegex = /function formatRunningAgentsLabel\(count\)\s*\{[\s\S]*?\n\}/;
+        const replacementCountFunc = "function formatRunningAgentsLabel(count) {\n    return count > 0 ? `${count} 个智能体运行中` : '无运行中的智能体';\n}";
+        trayPatched = trayPatched.replace(countFuncRegex, replacementCountFunc);
 
         filePatches["dist/tray.js"] = trayPatched;
         console.log(`[修改] 任务栏菜单汉化注入成功！`);
@@ -8822,6 +9030,8 @@ ${translationJs}
         "Close Tabs to the Right": "关闭右侧标签页",
         "Pin Tab": "置顶标签页",
         "Unpin Tab": "取消置顶标签页",
+        "Mute Tab": "静音标签页",
+        "Unmute Tab": "取消静音标签页",
         "Keep Open": "保持打开",
         "Back": "后退",
         "Forward": "前进",
@@ -8841,7 +9051,26 @@ ${translationJs}
         "Move Conversation Up": "向上移动会话",
         "Move Conversation Down": "向下移动会话",
         "Background Commands": "后台命令",
-        "Background Tasks": "后台任务"
+        "Background Tasks": "后台任务",
+        "Sort By": "排序方式",
+        "Last Updated": "最近更新",
+        "Last Prompt": "上次提示词",
+        "Manual Order": "手动排序",
+        "Custom Order": "自定义顺序",
+        "Pin Entire Project": "置顶整个项目",
+        "Pin Entire Workspace": "置顶整个工作区",
+        "Unpin Project": "取消置顶项目",
+        "Unpin Workspace": "取消置顶工作区",
+        "Pin Project": "置顶项目",
+        "Pin Workspace": "置顶工作区",
+        "Pin This Conversation": "置顶此会话",
+        "Unpin This Conversation": "取消置顶此会话",
+        "Fork Conversation": "Fork 会话",
+        "Fork in Current Folder": "在当前文件夹中 Fork",
+        "Fork in New Git Worktree": "在新的 Git 工作树中 Fork",
+        "Move to Project": "移动到项目",
+        "New Project...": "新建项目...",
+        "Remove from Project": "从项目中移除"
     };
     function translateIpcContextMenuItems(menuItems) {
         if (!Array.isArray(menuItems)) return menuItems;
@@ -8872,25 +9101,33 @@ ${translationJs}
         }
     }
 
-    // 9.5 上下文监控模块注入
+    // 9.5 上下文监控模块注入（默认关闭，需显式开启 --context-monitor）
+    if (typeof filePatches["dist/main.js"] === "string") {
+        filePatches["dist/main.js"] = removeMarkedBlocks(filePatches["dist/main.js"], "'__AG_CTX_MONITOR_START__';", "'__AG_CTX_MONITOR_END__';");
+    }
+    if (typeof filePatches["dist/preload.js"] === "string") {
+        filePatches["dist/preload.js"] = removeMarkedBlocks(filePatches["dist/preload.js"], "'__AG_CTX_BRIDGE_START__';", "'__AG_CTX_BRIDGE_END__';");
+    }
     const contextMonitorPath = path.join(__dirname, "context_monitor.js");
-    if (fs.existsSync(contextMonitorPath)) {
+    if (!ENABLE_CONTEXT_MONITOR) {
+        console.log(`[跳过] 未启用上下文窗口与速率监控模块（默认跳过，如需启用请在安装时选择开启或传入 --context-monitor）。`);
+    } else if (fs.existsSync(contextMonitorPath)) {
         try {
             const contextMonitorSrc = fs.readFileSync(contextMonitorPath, "utf-8");
             new vm.Script(contextMonitorSrc);
             filePatches["dist/contextMonitor.js"] = contextMonitorSrc;
             if (typeof filePatches["dist/main.js"] === "string") {
-                const mainBase = removeMarkedBlocks(filePatches["dist/main.js"], "'__AG_CTX_MONITOR_START__';", "'__AG_CTX_MONITOR_END__';");
-                filePatches["dist/main.js"] = mainBase + "\n'__AG_CTX_MONITOR_START__';\ntry{require('./contextMonitor.js');}catch(_e){}\n'__AG_CTX_MONITOR_END__';\n";
+                filePatches["dist/main.js"] = filePatches["dist/main.js"] + "\n'__AG_CTX_MONITOR_START__';\ntry{require('./contextMonitor.js');}catch(_e){}\n'__AG_CTX_MONITOR_END__';\n";
             }
             if (typeof filePatches["dist/preload.js"] === "string") {
-                const preloadBase = removeMarkedBlocks(filePatches["dist/preload.js"], "'__AG_CTX_BRIDGE_START__';", "'__AG_CTX_BRIDGE_END__';");
-                filePatches["dist/preload.js"] = preloadBase + "\n'__AG_CTX_BRIDGE_START__';\ntry{electron_1.contextBridge.exposeInMainWorld('__agCtxBridge',{getMetrics:(id,force,details)=>electron_1.ipcRenderer.invoke('ag-ctx:metrics',id,Boolean(force),Boolean(details))});}catch(_e){}\n'__AG_CTX_BRIDGE_END__';\n";
+                filePatches["dist/preload.js"] = filePatches["dist/preload.js"] + "\n'__AG_CTX_BRIDGE_START__';\ntry{electron_1.contextBridge.exposeInMainWorld('__agCtxBridge',{getMetrics:(id,force,details)=>electron_1.ipcRenderer.invoke('ag-ctx:metrics',id,Boolean(force),Boolean(details))});}catch(_e){}\n'__AG_CTX_BRIDGE_END__';\n";
             }
             console.log(`[修改] 上下文监控模块注入成功！`);
         } catch (ctxErr) {
             console.warn(`[警告] 上下文监控模块校验失败，已跳过挂载: ${ctxErr.message}`);
         }
+    } else {
+        console.warn(`[警告] 未找到 context_monitor.js，已跳过上下文监控模块挂载。`);
     }
 
     // 10. 打包并写入 app.asar
@@ -8998,8 +9235,8 @@ function main() {
         const shellScripts = [
             'install.sh',
             'uninstall.sh',
-            '双击安装中文汉化.command',
-            '双击卸载还原官方英文.command'
+            'macOS-安装简体中文.command',
+            'macOS-还原官方英文.command'
         ];
         for (const script of shellScripts) {
             const scriptPath = path.join(__dirname, script);
@@ -9025,8 +9262,13 @@ function main() {
             i++;
         } else if (args[i] === '--no-kill') {
             noKill = true;
-        } else if (args[i] === '--brand-title') {
-            i++;
+        } else if (args[i] === '--context-monitor' || args[i] === '--with-context-monitor') {
+            const next = args[i + 1];
+            if (next && /^(?:on|true|1|yes|enable|enabled|off|false|0|no|disable|disabled)$/i.test(next)) {
+                i++;
+            }
+        } else if (args[i] === '--no-context-monitor' || args[i].startsWith('--context-monitor=')) {
+            // handled at startup
         } else if (args[i] === '--check-write') {
             checkWriteOnly = true;
         }
@@ -9117,10 +9359,10 @@ function main() {
 
     let success = false;
     if (huifu) {
-        console.log("====== 正在卸载中文汉化，恢复官方原版 ======");
+        console.log("\n── 正在还原 Antigravity Desktop 官方原版 ──");
         success = restoreLocalization(resourcesDir);
     } else {
-        console.log("====== 正在安装 Antigravity 中文汉化 ======");
+        console.log("\n── 正在部署 Antigravity Desktop 简体中文汉化 ──");
         success = installLocalization(resourcesDir);
     }
 
