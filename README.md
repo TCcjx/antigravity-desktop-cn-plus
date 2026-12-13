@@ -55,25 +55,45 @@
 - **macOS**：`brew install node`
 - **Ubuntu / Debian**：`sudo apt update && sudo apt install -y nodejs`
 
-### 1. 获取项目
+### 方式一：手动运行脚本安装
+
+#### 1. 获取项目
 
 ```bash
-git clone <你的仓库地址>
+git clone https://github.com/TCcjx/antigravity-desktop-cn-plus.git
 cd antigravity-desktop-cn-plus
 ```
 *(或直接点击 GitHub 页面右上角 `Code` → `Download ZIP` 下载并解压到本地文件夹)*
 
-### 2. 安装汉化（以 Windows 为例）
+#### 2. 安装汉化（以 Windows 为例）
 
 1. 直接双击运行 **`Windows-安装简体中文.bat`**（仅当权限不足时右键选择“以管理员身份运行”）。
-2. 按提示选择左上角品牌显示方式（按 `Enter` 默认保留英文 `Antigravity`，或输入 `2` 隐藏）。
+2. 按提示选择左上角品牌显示方式（默认保留英文 `Antigravity`），并在提示是否开启监控增强时选择 **开启**（对应 `--context-monitor`，用于显示 `t/s` 速率与 5h/总配额）。
 3. 脚本会自动关闭运行中的 Antigravity、备份 `app.asar` 为 `app.asar.bak`、注入汉化与监控模块，并在完成后自动重启客户端。
 
 #### macOS / Linux 用户
-- **macOS**：在访达中右键点击 `macOS-安装简体中文.command` → 选择 **“打开”**；或在终端进入目录运行 `./install.sh`。
-- **Linux**：在终端进入目录运行 `./install.sh`（若安装在系统目录且提示权限不足，可使用 `sudo ./install.sh`）。
+- **macOS**：在访达中右键点击 `macOS-安装简体中文.command` → 选择 **“打开”**；或在终端进入目录运行 `./install.sh --context-monitor`。
+- **Linux**：在终端进入目录运行 `./install.sh --context-monitor`（若安装在系统目录且提示权限不足，可使用 `sudo ./install.sh --context-monitor`）。
 
-### 3. 一键还原官方英文
+### 方式二：直接丢给 AI 助手一键安装（最省事 🤖）
+
+如果你不想手动找安装目录或执行脚本，可以直接打开 **Google Antigravity** 的对话窗口，把**本仓库地址**（或你本地克隆的文件夹路径）连同下面这段提示词一起发给 AI，让 AI 帮你完成全套体检、备份、汉化与重启：
+
+> **可直接复制发送给 AI 的提示词：**
+> ```text
+> 请帮我把本机 Google Antigravity 桌面客户端汉化成简体中文，并开启上下文、t/s 速率和 5 小时/总配额显示：
+> 1. 克隆或使用开源仓库 TCcjx/antigravity-desktop-cn-plus（GitHub: https://github.com/TCcjx/antigravity-desktop-cn-plus.git，如本地已有目录则直接更新使用）。
+> 2. 先运行 scripts/ag_audit.js check 做只读兼容性体检，确认与当前客户端版本匹配。
+> 3. 只翻译客户端 UI 界面并注入监控模块（执行 localization_engine.js 时开启 --context-monitor），不要改动我的对话记录、代码文件和项目内容。
+> 4. 安装前先备份原始 app.asar 为 app.asar.bak，确保随时可以一键还原官方英文。
+> 5. 涉及关闭程序、写入安装目录的操作，先向我确认再执行；确认后彻底退出 Antigravity 并完成注入与自动重启。
+> 6. 如果安装失败，把报错原样告诉我，并给出还原命令，不要强行覆盖。
+> ```
+
+- **适用场景**：Windows / macOS / Linux 均适用；以后官方客户端自动更新变回英文时，只需在对话里对 AI 说一句 **“帮我用这个汉化仓库重新汉化一下，客户端刚更新了”** 即可。
+- **补充说明**：如果你已经在本地克隆了仓库，也可以把提示词里的仓库地址直接换成你的本地路径（例如 `D:\git_repository\antigravity-desktop-cn-plus`），AI 会自动跳过克隆直接体检并注入。
+
+### 一键还原官方英文
 
 - **Windows**：双击运行 **`Windows-还原官方英文.bat`**。
 - **macOS**：右键打开 **`macOS-还原官方英文.command`** 或运行 `./uninstall.sh`。
